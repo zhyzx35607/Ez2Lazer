@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
@@ -10,11 +11,14 @@ using osu.Framework.Bindables;
 using osu.Framework.Extensions;
 using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Extensions;
+using osu.Game.Graphics;
+using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Localisation;
 using osu.Game.Localisation.SkinComponents;
@@ -34,6 +38,9 @@ namespace osu.Game.Skinning.Components
         [SettingSource(typeof(BeatmapAttributeTextStrings), nameof(BeatmapAttributeTextStrings.Template), nameof(BeatmapAttributeTextStrings.TemplateDescription))]
         public Bindable<string> Template { get; } = new Bindable<string>("{Label}: {Value}");
 
+        [SettingSource("Enable text wrap", "Allow long text to wrap to multiple lines")]
+        public Bindable<bool> EnableTextWrap { get; } = new Bindable<bool>(false);
+
         [Resolved]
         private IBindable<WorkingBeatmap> beatmap { get; set; } = null!;
 
@@ -46,7 +53,9 @@ namespace osu.Game.Skinning.Components
         [Resolved]
         private BeatmapDifficultyCache difficultyCache { get; set; } = null!;
 
-        private readonly OsuSpriteText text;
+        private readonly Container textContainer;
+        private OsuSpriteText? spriteText;
+        private OsuTextFlowContainer? flowText;
         private IBindable<StarDifficulty>? difficultyBindable;
         private CancellationTokenSource? difficultyCancellationSource;
         private ModSettingChangeTracker? modSettingTracker;
@@ -58,10 +67,12 @@ namespace osu.Game.Skinning.Components
 
             InternalChildren = new Drawable[]
             {
-                text = new OsuSpriteText
+                textContainer = new Container
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
                 }
             };
         }
@@ -72,6 +83,7 @@ namespace osu.Game.Skinning.Components
 
             Attribute.BindValueChanged(_ => updateText());
             Template.BindValueChanged(_ => updateText());
+            EnableTextWrap.BindValueChanged(_ => updateText());
 
             beatmap.BindValueChanged(b =>
             {
@@ -130,7 +142,29 @@ namespace osu.Game.Skinning.Components
                 }
             }
 
-            text.Text = LocalisableString.Format(numberedTemplate, values.ToArray());
+            textContainer.Clear();
+
+            if (EnableTextWrap.Value)
+            {
+                // 使用 TextFlowContainer 支持自动换行
+                flowText = new OsuTextFlowContainer(t => t.Font = OsuFont.Default.With(size: 40))
+                {
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                };
+                flowText.AddText(LocalisableString.Format(numberedTemplate, values.ToArray()));
+                textContainer.Child = flowText;
+            }
+            else
+            {
+                // 使用 OsuSpriteText 不支持换行（单行显示）
+                spriteText = new OsuSpriteText
+                {
+                    Font = OsuFont.Default.With(size: 40),
+                    Text = LocalisableString.Format(numberedTemplate, values.ToArray()),
+                };
+                textContainer.Child = spriteText;
+            }
         }
 
         private LocalisableString getLabelString(BeatmapAttribute attribute)
@@ -242,9 +276,42 @@ namespace osu.Game.Skinning.Components
             }
         }
 
-        protected override void SetFont(FontUsage font) => text.Font = font.With(size: 40);
+        protected override void SetFont(FontUsage font)
+        {
+            if (spriteText != null)
+            {
+                spriteText.Font = font.With(size: 40);
+            }
+            else if (flowText != null)
+            {
+                // TextFlowContainer 中的文本需要通过 AddText 时的 creationParameters 来设置
+                // 这里我们重新创建文本以应用新的字体
+                var textParts = flowText.Children.Where(c => c is SpriteText).Cast<SpriteText>().ToList();
 
-        protected override void SetTextColour(Colour4 textColour) => text.Colour = textColour;
+                foreach (var text in textParts)
+                {
+                    text.Font = font.With(size: 40);
+                }
+            }
+        }
+
+        protected override void SetTextColour(Colour4 textColour)
+        {
+            if (spriteText != null)
+            {
+                spriteText.Colour = textColour;
+            }
+            else if (flowText != null)
+            {
+                // 遍历 TextFlowContainer 中的所有 SpriteText 子对象
+                var textParts = flowText.Children.Where(c => c is SpriteText).Cast<SpriteText>().ToList();
+
+                foreach (var text in textParts)
+                {
+                    text.Colour = textColour;
+                }
+            }
+        }
 
         protected override void Dispose(bool isDisposing)
         {
