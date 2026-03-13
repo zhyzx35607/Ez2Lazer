@@ -32,6 +32,13 @@ namespace osu.Game.Skinning
         [SettingSource(typeof(SkinnableComponentStrings), nameof(SkinnableComponentStrings.SpriteName), SettingControlType = typeof(SpriteSelectorControl))]
         public Bindable<string> SpriteName { get; } = new Bindable<string>(string.Empty);
 
+        [SettingSource("Layer Depth", "Controls the rendering order relative to other components (-50 to 50)")]
+        public BindableFloat LayerDepth { get; } = new BindableFloat(0)
+        {
+            MinValue = -50,
+            MaxValue = 50
+        };
+
         [Resolved]
         private ISkinSource source { get; set; } = null!;
 
@@ -53,6 +60,12 @@ namespace osu.Game.Skinning
                 if (IsLoaded)
                     SkinChanged(CurrentSkin);
             });
+
+            LayerDepth.BindValueChanged(depth =>
+            {
+                if (IsLoaded)
+                    Depth = depth.NewValue;
+            }, true);
         }
 
         protected override Drawable CreateDefault(ISkinComponentLookup lookup)
@@ -67,6 +80,14 @@ namespace osu.Game.Skinning
                 texture = texture.WithMaximumSize(spriteLookup.MaxSize.Value);
 
             return new Sprite { Texture = texture };
+        }
+
+        protected override void SkinChanged(ISkinSource skin)
+        {
+            base.SkinChanged(skin);
+
+            // Apply depth after skin change
+            Depth = LayerDepth.Value;
         }
 
         public bool UsesFixedAnchor { get; set; }
